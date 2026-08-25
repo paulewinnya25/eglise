@@ -1,0 +1,219 @@
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/contexts/AuthContext'
+import type { Church, ChurchMember, ChurchModule, ModuleKey, UserRole } from '@/types'
+import toast from 'react-hot-toast'
+
+interface ChurchContextValue {
+  churches: Church[]
+  church: Church | null
+  membership: ChurchMember | null
+  modules: ChurchModule[]
+  loading: boolean
+  setChurchId: (id: string) => void
+  refresh: () => Promise<void>
+  createChurch: (payload: {
+    name: string
+    slug: string
+    city?: string
+    description?: string
+  }) => Promise<Church>
+  hasRole: (...roles: UserRole[]) => boolean
+  isModuleEnabled: (key: ModuleKey) => boolean
+  toggleModule: (key: ModuleKey, enabled: boolean) => Promise<void>
+}
+
+const ChurchContext = createContext<ChurchContextValue | undefined>(undefined)
+const STORAGE_KEY = 'active_church_id'
+
+export function ChurchProvider({ children }: { children: ReactNode }) {
+  const { user, profile } = useAuth()
+  const [churches, setChurches] = useState<Church[]>([])
+  const [churchId, setChurchIdState] = useState<string | null>(
+    () => localStorage.getItem(STORAGE_KEY)
+  )
+  const [membership, setMembership] = useState<ChurchMember | null>(null)
+  const [modules, setModules] = useState<ChurchModule[]>([])
+  const [loading, setLoading] = useState(true)
+
+  const church = useMemo(
+    () => churches.find((c) => c.id === churchId) ?? churches[0] ?? null,
+    [churches, churchId]
+  )
+
+  async function refresh() {
+    if (!user) {
+      setChurches([])
+      setMembership(null)
+      setModules([])
+      setLoading(false)
+      return
+    }
+
+    setLoading(true)
+    const { data: memberships, error } = await supabase
+      .from('church_members')
+      .select('*, churches(*)')
+      .eq('user_id', user.id)
+      .eq('is_active', true)
+
+    if (error) {
+      console.error(error)
+      setLoading(false)
+      return
+    }
+
+    const list = (memberships ?? [])
+      .map((m) => m.churches as unknown as Church)
+      .filter(Boolean)
+
+    setChurches(list)
+
+    const activeId =
+      (churchId && list.some((c) => c.id === churchId) && churchId) ||
+      list[0]?.id ||
+      null
+
+    if (activeId && activeId !== churchId) {
+      setChurchIdState(activeId)
+      localStorage.setItem(STORAGE_KEY, activeId)
+    }
+
+    if (activeId) {
+      const mine = (memberships ?? []).find((m) => m.church_id === activeId) as ChurchMember
+      setMembership(mine ?? null)
+
+      const { data: mods } = await supabase
+        .from('church_modules')
+        .select('*')
+        .eq('church_id', activeId)
+      setModules((mods as ChurchModule[]) ?? [])
+    } else {
+      setMembership(null)
+      setModules([])
+    }
+
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!church?.id || !user) return
+    ;(async () => {
+      const { data: mem } = await supabase
+        .from('church_members')
+        .select('*')
+        .eq('church_id', church.id)
+        .eq('user_id', user.id)
+        .maybeSingle()
+      setMembership((mem as ChurchMember) ?? null)
+
+      const { data: mods } = await supabase
+        .from('church_modules')
+        .select('*')
+        .eq('church_id', church.id)
+      setModules((mods as ChurchModule[]) ?? [])
+    })()
+  }, [church?.id, user?.id])
+
+  const value = useMemo<ChurchContextValue>(
+    () => ({
+      churches,
+      church,
+      membership,
+      modules,
+      loading,
+      setChurchId(id: string) {
+        setChurchIdState(id)
+        localStorage.setItem(STORAGE_KEY, id)
+      },
+      refresh,
+      async createChurch({ name, slug, city, description }) {
+        if (!user) throw new Error('Non connecté')
+        const { data, error } = await supabase
+          .from('churches')
+          .insert({
+            name: name.trim(),
+            slug: slug.trim().toLowerCase().replace(/\s+/g, '-'),
+            city: city?.trim() || null,
+            description: description?.trim() || null,
+            created_by: user.id,
+          })
+          .select('*')
+          .single()
+
+        if (error) {
+          toast.error(error.message)
+          throw error
+        }
+
+        // Sync profile role to ADMIN if first church
+        if (profile && profile.role === 'MEMBER') {
+          await supabase.from('profiles').update({ role: 'ADMIN' }).eq('id', user.id)
+        }
+
+        toast.success('Église créée')
+        await refresh()
+        setChurchIdState(data.id)
+        localStorage.setItem(STORAGE_KEY, data.id)
+        return data as Church
+      },
+      hasRole(...roles) {
+        if (!membership) return false
+        return roles.includes(membership.role)
+      },
+      isModuleEnabled(key) {
+        const mod = modules.find((m) => m.module_key === key)
+        return mod ? mod.enabled : true
+      },
+      async toggleModule(key, enabled) {
+        if (!church) return
+        const { error } = await supabase
+          .from('church_modules')
+          .upsert(
+            { church_id: church.id, module_key: key, enabled },
+            { onConflict: 'church_id,module_key' }
+          )
+        if (error) {
+          toast.error(error.message)
+          throw error
+        }
+        setModules((prev) => {
+          const exists = prev.find((m) => m.module_key === key)
+          if (exists) return prev.map((m) => (m.module_key === key ? { ...m, enabled } : m))
+          return [
+            ...prev,
+            {
+              id: crypto.randomUUID(),
+              church_id: church.id,
+              module_key: key,
+              enabled,
+              settings: {},
+            },
+          ]
+        })
+      },
+    }),
+    [churches, church, membership, modules, loading, user, profile]
+  )
+
+  return createElement(ChurchContext.Provider, { value }, children)
+}
+
+export function useChurch() {
+  const ctx = useContext(ChurchContext)
+  if (!ctx) throw new Error('useChurch must be used within ChurchProvider')
+  return ctx
+}

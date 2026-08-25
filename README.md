@@ -6,13 +6,18 @@ Application web pour gérer membres, départements, événements, trésorerie et
 
 ## Fonctionnalités
 
-- Authentification Supabase (inscription / connexion)
-- Tableau de bord avec statistiques
-- Gestion des membres et rôles
-- Départements
-- Événements
-- Trésorerie (entrées / sorties)
-- Patrimoine
+- **Multi-églises** : plusieurs congrégations sur la même plateforme
+- **Modules ON/OFF** par église (membres, trésorerie, présence, chat, etc.)
+- **Présences & absences** : détection des membres absents + alertes aux responsables
+- **Chat** avec messages automatiques de relance aux absents
+- **Événements & invitations** : génération automatique de visuels PNG
+- Authentification Supabase, tableau de bord, départements, trésorerie, patrimoine
+
+## Mise à jour base de données (obligatoire)
+
+1. Exécutez `supabase/schema.sql` (si pas déjà fait)
+2. Exécutez ensuite **`supabase/migration_v2_multi_church.sql`**
+3. Créez votre première église dans l’app, puis ajoutez les membres
 
 ## 1. Préparer Supabase
 

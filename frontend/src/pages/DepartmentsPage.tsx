@@ -4,12 +4,12 @@ import { Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import type { Department } from '@/types'
 import { Modal } from '@/components/ui/Modal'
-import { useAuth } from '@/contexts/AuthContext'
+import { useChurch } from '@/contexts/ChurchContext'
 
 const emptyForm = { name: '', description: '', color: '#1B4D6E' }
 
 export function DepartmentsPage() {
-  const { hasRole } = useAuth()
+  const { church, hasRole, isModuleEnabled } = useChurch()
   const canEdit = hasRole('ADMIN', 'PASTOR', 'DEPARTMENT_HEAD')
   const [items, setItems] = useState<Department[]>([])
   const [loading, setLoading] = useState(true)
@@ -18,10 +18,12 @@ export function DepartmentsPage() {
   const [form, setForm] = useState(emptyForm)
 
   async function load() {
+    if (!church) return
     setLoading(true)
     const { data, error } = await supabase
       .from('departments')
       .select('*')
+      .eq('church_id', church.id)
       .eq('is_active', true)
       .order('name')
 
@@ -32,7 +34,11 @@ export function DepartmentsPage() {
 
   useEffect(() => {
     load()
-  }, [])
+  }, [church?.id])
+
+  if (!isModuleEnabled('departments')) {
+    return <div className="panel p-8 text-center text-sm">Module Départements désactivé.</div>
+  }
 
   function openCreate() {
     setEditing(null)
@@ -52,10 +58,12 @@ export function DepartmentsPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (!church) return
     const payload = {
       name: form.name.trim(),
       description: form.description.trim() || null,
       color: form.color,
+      church_id: church.id,
     }
 
     const result = editing

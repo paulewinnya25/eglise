@@ -13,6 +13,39 @@ export type TreasuryCategory =
   | 'MAINTENANCE'
   | 'SALARIES'
   | 'OTHER'
+export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE'
+export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'
+export type ModuleKey =
+  | 'members'
+  | 'departments'
+  | 'events'
+  | 'treasury'
+  | 'assets'
+  | 'attendance'
+  | 'chat'
+  | 'invitations'
+
+export const MODULE_LABELS: Record<ModuleKey, string> = {
+  members: 'Membres',
+  departments: 'Départements',
+  events: 'Événements',
+  treasury: 'Trésorerie',
+  assets: 'Patrimoine',
+  attendance: 'Présences & absences',
+  chat: 'Chat & messages',
+  invitations: 'Invitations & visuels',
+}
+
+export const ALL_MODULES: ModuleKey[] = [
+  'members',
+  'departments',
+  'events',
+  'treasury',
+  'assets',
+  'attendance',
+  'chat',
+  'invitations',
+]
 
 export interface Profile {
   id: string
@@ -27,31 +60,66 @@ export interface Profile {
   updated_at: string
 }
 
+export interface Church {
+  id: string
+  name: string
+  slug: string
+  description: string | null
+  city: string | null
+  country: string | null
+  logo_url: string | null
+  primary_color: string
+  accent_color: string
+  absence_threshold_days: number
+  is_active: boolean
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ChurchMember {
+  id: string
+  church_id: string
+  user_id: string
+  role: UserRole
+  is_active: boolean
+  joined_at: string
+  profiles?: Profile
+}
+
+export interface ChurchModule {
+  id: string
+  church_id: string
+  module_key: ModuleKey
+  enabled: boolean
+  settings: Record<string, unknown>
+}
+
 export interface Department {
   id: string
+  church_id?: string | null
   name: string
   description: string | null
   color: string
   is_active: boolean
   created_at: string
   updated_at: string
-  member_count?: number
 }
 
-export interface DepartmentMember {
-  id: string
-  user_id: string
-  department_id: string
-  position: string | null
-  start_date: string
-  end_date: string | null
-  is_active: boolean
-  profiles?: Profile
-  departments?: Department
+export interface EventVisualData {
+  theme: string
+  headline: string
+  subtitle: string
+  dateLabel: string
+  locationLabel: string
+  invitationText: string
+  primary: string
+  accent: string
 }
 
 export interface ChurchEvent {
   id: string
+  church_id?: string | null
   title: string
   description: string | null
   start_date: string
@@ -65,6 +133,9 @@ export interface ChurchEvent {
   max_attendees: number | null
   status: EventStatus
   is_active: boolean
+  invitation_message?: string | null
+  visual_data?: EventVisualData | null
+  visual_theme?: string | null
   created_at: string
   updated_at: string
   departments?: Department | null
@@ -72,6 +143,7 @@ export interface ChurchEvent {
 
 export interface Asset {
   id: string
+  church_id?: string | null
   name: string
   description: string | null
   category: AssetCategory
@@ -86,6 +158,7 @@ export interface Asset {
 
 export interface TreasuryRecord {
   id: string
+  church_id?: string | null
   type: TreasuryRecordType
   amount: number
   description: string
@@ -95,6 +168,62 @@ export interface TreasuryRecord {
   is_active: boolean
   created_at: string
   updated_at: string
+}
+
+export interface AttendanceRecord {
+  id: string
+  church_id: string
+  event_id: string
+  member_id: string
+  status: AttendanceStatus
+  notes: string | null
+  recorded_by: string | null
+  created_at: string
+  profiles?: Profile
+  events?: ChurchEvent
+}
+
+export interface AbsenceAlert {
+  id: string
+  church_id: string
+  member_id: string
+  days_absent: number
+  last_attendance_at: string | null
+  message: string
+  status: AlertStatus
+  notified_roles: string[]
+  created_at: string
+  profiles?: Profile
+}
+
+export interface ChatThread {
+  id: string
+  church_id: string
+  title: string
+  thread_type: string
+  member_id: string | null
+  created_by: string | null
+  is_auto: boolean
+  created_at: string
+  profiles?: Profile
+}
+
+export interface ChatMessage {
+  id: string
+  thread_id: string
+  church_id: string
+  sender_id: string | null
+  body: string
+  is_auto: boolean
+  created_at: string
+  profiles?: Profile
+}
+
+export interface MemberAbsenceInfo {
+  member: Profile
+  lastPresentAt: string | null
+  daysSince: number | null
+  neverAttended: boolean
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {
@@ -148,4 +277,11 @@ export const TREASURY_CATEGORY_LABELS: Record<TreasuryCategory, string> = {
   MAINTENANCE: 'Entretien',
   SALARIES: 'Salaires',
   OTHER: 'Autre',
+}
+
+export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
+  PRESENT: 'Présent',
+  ABSENT: 'Absent',
+  EXCUSED: 'Excusé',
+  LATE: 'En retard',
 }

@@ -1,8 +1,14 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Plus } from 'lucide-react'
+import { Download, ImagePlus, Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatDateTime } from '@/lib/utils'
+import {
+  drawEventPoster,
+  generateEventVisual,
+  VISUAL_THEME_OPTIONS,
+  type VisualTheme,
+} from '@/lib/eventVisual'
 import {
   EVENT_STATUS_LABELS,
   EVENT_TYPE_LABELS,
@@ -13,6 +19,7 @@ import {
 } from '@/types'
 import { Modal } from '@/components/ui/Modal'
 import { useAuth } from '@/contexts/AuthContext'
+import { useChurch } from '@/contexts/ChurchContext'
 
 const emptyForm = {
   title: '',
@@ -23,6 +30,8 @@ const emptyForm = {
   event_type: 'SERVICE' as EventType,
   status: 'PLANNED' as EventStatus,
   department_id: '',
+  invitation_message: '',
+  visual_theme: 'navy_gold' as VisualTheme,
 }
 
 function toLocalInput(iso?: string | null) {
@@ -33,24 +42,36 @@ function toLocalInput(iso?: string | null) {
 }
 
 export function EventsPage() {
-  const { user, hasRole } = useAuth()
+  const { user } = useAuth()
+  const { church, hasRole, isModuleEnabled } = useChurch()
   const canEdit = hasRole('ADMIN', 'PASTOR', 'DEPARTMENT_HEAD')
+  const invitationsOn = isModuleEnabled('invitations')
   const [events, setEvents] = useState<ChurchEvent[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
+  const [visualOpen, setVisualOpen] = useState(false)
   const [editing, setEditing] = useState<ChurchEvent | null>(null)
+  const [previewEvent, setPreviewEvent] = useState<ChurchEvent | null>(null)
   const [form, setForm] = useState(emptyForm)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
 
   async function load() {
+    if (!church) return
     setLoading(true)
     const [ev, deps] = await Promise.all([
       supabase
         .from('events')
         .select('*, departments(id, name, color)')
+        .eq('church_id', church.id)
         .eq('is_active', true)
         .order('start_date', { ascending: false }),
-      supabase.from('departments').select('*').eq('is_active', true).order('name'),
+      supabase
+        .from('departments')
+        .select('*')
+        .eq('church_id', church.id)
+        .eq('is_active', true)
+        .order('name'),
     ])
     if (ev.error) toast.error(ev.error.message)
     else setEvents((ev.data as ChurchEvent[]) ?? [])
@@ -60,7 +81,22 @@ export function EventsPage() {
 
   useEffect(() => {
     load()
-  }, [])
+  }, [church?.id])
+
+  useEffect(() => {
+    if (!visualOpen || !previewEvent || !church || !canvasRef.current) return
+    const visual =
+      previewEvent.visual_data ||
+      generateEventVisual(previewEvent, church, (previewEvent.visual_theme as VisualTheme) || 'navy_gold')
+    const canvas = canvasRef.current
+    canvas.width = 1080
+    canvas.height = 1350
+    drawEventPoster(canvas, visual)
+  }, [visualOpen, previewEvent, church])
+
+  if (!isModuleEnabled('events')) {
+    return <div className="panel p-8 text-center text-sm">Module Événements désactivé.</div>
+  }
 
   function openCreate() {
     setEditing(null)
@@ -79,15 +115,17 @@ export function EventsPage() {
       event_type: event.event_type,
       status: event.status,
       department_id: event.department_id || '',
+      invitation_message: event.invitation_message || '',
+      visual_theme: (event.visual_theme as VisualTheme) || 'navy_gold',
     })
     setOpen(true)
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!user) return
+    if (!user || !church) return
 
-    const payload = {
+    const draft = {
       title: form.title.trim(),
       description: form.description.trim() || null,
       start_date: new Date(form.start_date).toISOString(),
@@ -96,8 +134,17 @@ export function EventsPage() {
       event_type: form.event_type,
       status: form.status,
       department_id: form.department_id || null,
+      invitation_message: form.invitation_message.trim() || null,
+      visual_theme: form.visual_theme,
       created_by: editing?.created_by ?? user.id,
+      church_id: church.id,
     }
+
+    const visual = invitationsOn
+      ? generateEventVisual(draft, church, form.visual_theme)
+      : null
+
+    const payload = { ...draft, visual_data: visual }
 
     const result = editing
       ? await supabase.from('events').update(payload).eq('id', editing.id)
@@ -107,7 +154,7 @@ export function EventsPage() {
       toast.error(result.error.message)
       return
     }
-    toast.success(editing ? 'Événement mis à jour' : 'Événement créé')
+    toast.success(editing ? 'Événement mis à jour' : 'Événement créé' + (visual ? ' · visuel généré' : ''))
     setOpen(false)
     load()
   }
@@ -122,12 +169,43 @@ export function EventsPage() {
     }
   }
 
+  function openVisual(event: ChurchEvent) {
+    setPreviewEvent(event)
+    setVisualOpen(true)
+  }
+
+  function downloadVisual() {
+    const canvas = canvasRef.current
+    if (!canvas || !previewEvent) return
+    const link = document.createElement('a')
+    link.download = `invitation-${previewEvent.title.replace(/\s+/g, '-').toLowerCase()}.png`
+    link.href = canvas.toDataURL('image/png')
+    link.click()
+  }
+
+  async function regenerateVisual(theme: VisualTheme) {
+    if (!previewEvent || !church) return
+    const visual = generateEventVisual(previewEvent, church, theme)
+    const { error } = await supabase
+      .from('events')
+      .update({ visual_data: visual, visual_theme: theme })
+      .eq('id', previewEvent.id)
+    if (error) {
+      toast.error(error.message)
+      return
+    }
+    const updated = { ...previewEvent, visual_data: visual, visual_theme: theme }
+    setPreviewEvent(updated)
+    setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
+    toast.success('Visuel régénéré')
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="page-title">Événements</h1>
-          <p className="page-subtitle">Cultes, réunions et activités</p>
+          <h1 className="page-title">Événements & invitations</h1>
+          <p className="page-subtitle">Cultes, réunions et visuels d&apos;invitation automatiques</p>
         </div>
         {canEdit && (
           <button className="btn-primary" onClick={openCreate}>
@@ -144,29 +222,38 @@ export function EventsPage() {
         ) : (
           <div className="divide-y divide-[var(--line)]">
             {events.map((event) => (
-              <div key={event.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                key={event.id}
+                className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+              >
                 <div>
                   <p className="font-medium text-[var(--ink)]">{event.title}</p>
                   <p className="mt-1 text-xs text-[var(--sea)]">
                     {EVENT_TYPE_LABELS[event.event_type]} · {EVENT_STATUS_LABELS[event.status]} ·{' '}
                     {formatDateTime(event.start_date)}
                     {event.location ? ` · ${event.location}` : ''}
-                    {event.departments?.name ? ` · ${event.departments.name}` : ''}
                   </p>
                 </div>
-                {canEdit && (
-                  <div className="flex gap-2">
-                    <button className="btn-secondary py-1.5 text-xs" onClick={() => openEdit(event)}>
-                      Modifier
+                <div className="flex flex-wrap gap-2">
+                  {invitationsOn && (
+                    <button className="btn-secondary py-1.5 text-xs" onClick={() => openVisual(event)}>
+                      <ImagePlus size={14} /> Visuel
                     </button>
-                    <button
-                      className="btn-secondary py-1.5 text-xs text-red-700"
-                      onClick={() => remove(event.id)}
-                    >
-                      Supprimer
-                    </button>
-                  </div>
-                )}
+                  )}
+                  {canEdit && (
+                    <>
+                      <button className="btn-secondary py-1.5 text-xs" onClick={() => openEdit(event)}>
+                        Modifier
+                      </button>
+                      <button
+                        className="btn-secondary py-1.5 text-xs text-red-700"
+                        onClick={() => remove(event.id)}
+                      >
+                        Supprimer
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -196,6 +283,33 @@ export function EventsPage() {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
           </div>
+          {invitationsOn && (
+            <>
+              <div>
+                <label className="label">Texte d&apos;invitation</label>
+                <textarea
+                  className="input min-h-[70px]"
+                  value={form.invitation_message}
+                  onChange={(e) => setForm({ ...form, invitation_message: e.target.value })}
+                  placeholder="Message affiché sur le visuel…"
+                />
+              </div>
+              <div>
+                <label className="label">Thème du visuel</label>
+                <select
+                  className="input"
+                  value={form.visual_theme}
+                  onChange={(e) => setForm({ ...form, visual_theme: e.target.value as VisualTheme })}
+                >
+                  {VISUAL_THEME_OPTIONS.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="label">Début</label>
@@ -279,6 +393,27 @@ export function EventsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={visualOpen} title="Visuel d'invitation" onClose={() => setVisualOpen(false)}>
+        <div className="space-y-3">
+          <canvas ref={canvasRef} className="w-full rounded-xl border border-[var(--line)]" />
+          <div className="flex flex-wrap gap-2">
+            {VISUAL_THEME_OPTIONS.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                className="btn-secondary py-1.5 text-xs"
+                onClick={() => regenerateVisual(t.value)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn-primary w-full" onClick={downloadVisual}>
+            <Download size={16} /> Télécharger le PNG
+          </button>
+        </div>
       </Modal>
     </div>
   )

@@ -9,6 +9,9 @@ import { DepartmentsPage } from '@/pages/DepartmentsPage'
 import { EventsPage } from '@/pages/EventsPage'
 import { TreasuryPage } from '@/pages/TreasuryPage'
 import { AssetsPage } from '@/pages/AssetsPage'
+import { AttendancePage } from '@/pages/AttendancePage'
+import { ChatPage } from '@/pages/ChatPage'
+import { ModulesPage } from '@/pages/ModulesPage'
 import type { ReactNode } from 'react'
 
 function Protected({ children }: { children: ReactNode }) {
@@ -64,8 +67,11 @@ export default function App() {
         <Route path="membres" element={<MembersPage />} />
         <Route path="departements" element={<DepartmentsPage />} />
         <Route path="evenements" element={<EventsPage />} />
+        <Route path="presences" element={<AttendancePage />} />
+        <Route path="chat" element={<ChatPage />} />
         <Route path="tresorerie" element={<TreasuryPage />} />
         <Route path="patrimoine" element={<AssetsPage />} />
+        <Route path="modules" element={<ModulesPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

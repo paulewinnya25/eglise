@@ -11,7 +11,7 @@ import {
   type AssetCondition,
 } from '@/types'
 import { Modal } from '@/components/ui/Modal'
-import { useAuth } from '@/contexts/AuthContext'
+import { useChurch } from '@/contexts/ChurchContext'
 
 const emptyForm = {
   name: '',
@@ -24,7 +24,7 @@ const emptyForm = {
 }
 
 export function AssetsPage() {
-  const { hasRole } = useAuth()
+  const { church, hasRole, isModuleEnabled } = useChurch()
   const canEdit = hasRole('ADMIN', 'PASTOR', 'DEPARTMENT_HEAD')
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(true)
@@ -33,10 +33,12 @@ export function AssetsPage() {
   const [form, setForm] = useState(emptyForm)
 
   async function load() {
+    if (!church) return
     setLoading(true)
     const { data, error } = await supabase
       .from('assets')
       .select('*')
+      .eq('church_id', church.id)
       .eq('is_active', true)
       .order('created_at', { ascending: false })
 
@@ -47,7 +49,11 @@ export function AssetsPage() {
 
   useEffect(() => {
     load()
-  }, [])
+  }, [church?.id])
+
+  if (!isModuleEnabled('assets')) {
+    return <div className="panel p-8 text-center text-sm">Module Patrimoine désactivé.</div>
+  }
 
   function openCreate() {
     setEditing(null)
@@ -71,6 +77,7 @@ export function AssetsPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (!church) return
     const payload = {
       name: form.name.trim(),
       description: form.description.trim() || null,
@@ -79,6 +86,7 @@ export function AssetsPage() {
       purchase_date: form.purchase_date || null,
       location: form.location.trim() || null,
       condition: form.condition,
+      church_id: church.id,
     }
 
     const result = editing

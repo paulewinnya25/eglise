@@ -11,6 +11,7 @@ import {
 } from '@/types'
 import { Modal } from '@/components/ui/Modal'
 import { useAuth } from '@/contexts/AuthContext'
+import { useChurch } from '@/contexts/ChurchContext'
 
 const emptyForm = {
   type: 'INCOME' as TreasuryRecordType,
@@ -21,7 +22,8 @@ const emptyForm = {
 }
 
 export function TreasuryPage() {
-  const { user, hasRole } = useAuth()
+  const { user } = useAuth()
+  const { church, hasRole, isModuleEnabled } = useChurch()
   const canView = hasRole('ADMIN', 'PASTOR', 'TREASURER')
   const canEdit = hasRole('ADMIN', 'TREASURER')
   const [records, setRecords] = useState<TreasuryRecord[]>([])
@@ -30,7 +32,7 @@ export function TreasuryPage() {
   const [form, setForm] = useState(emptyForm)
 
   async function load() {
-    if (!canView) {
+    if (!canView || !church) {
       setLoading(false)
       return
     }
@@ -38,6 +40,7 @@ export function TreasuryPage() {
     const { data, error } = await supabase
       .from('treasury_records')
       .select('*')
+      .eq('church_id', church.id)
       .eq('is_active', true)
       .order('date', { ascending: false })
 
@@ -48,7 +51,11 @@ export function TreasuryPage() {
 
   useEffect(() => {
     load()
-  }, [canView])
+  }, [canView, church?.id])
+
+  if (!isModuleEnabled('treasury')) {
+    return <div className="panel p-8 text-center text-sm">Module Trésorerie désactivé.</div>
+  }
 
   const totals = useMemo(() => {
     const income = records.filter((r) => r.type === 'INCOME').reduce((s, r) => s + Number(r.amount), 0)
@@ -58,6 +65,7 @@ export function TreasuryPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (!church) return
     const { error } = await supabase.from('treasury_records').insert({
       type: form.type,
       amount: Number(form.amount),
@@ -65,6 +73,7 @@ export function TreasuryPage() {
       category: form.category,
       date: new Date(form.date).toISOString(),
       user_id: user?.id ?? null,
+      church_id: church.id,
     })
     if (error) {
       toast.error(error.message)

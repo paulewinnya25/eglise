@@ -1,38 +1,92 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
+  BellRing,
   Building2,
   CalendarDays,
   Church,
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageCircle,
+  Plus,
+  Settings2,
   Users,
   Wallet,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { FormEvent, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { useChurch } from '@/contexts/ChurchContext'
 import { cn, fullName } from '@/lib/utils'
-import { ROLE_LABELS } from '@/types'
+import { ROLE_LABELS, type ModuleKey } from '@/types'
+import { Modal } from '@/components/ui/Modal'
+import { ChurchesSetupPage } from '@/pages/ChurchesSetupPage'
 
-const links = [
+const navItems: {
+  to: string
+  label: string
+  icon: typeof LayoutDashboard
+  end?: boolean
+  module?: ModuleKey
+  adminOnly?: boolean
+}[] = [
   { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
-  { to: '/membres', label: 'Membres', icon: Users },
-  { to: '/departements', label: 'Départements', icon: Building2 },
-  { to: '/evenements', label: 'Événements', icon: CalendarDays },
-  { to: '/tresorerie', label: 'Trésorerie', icon: Wallet },
-  { to: '/patrimoine', label: 'Patrimoine', icon: Church },
+  { to: '/membres', label: 'Membres', icon: Users, module: 'members' },
+  { to: '/departements', label: 'Départements', icon: Building2, module: 'departments' },
+  { to: '/evenements', label: 'Événements', icon: CalendarDays, module: 'events' },
+  { to: '/presences', label: 'Présences', icon: BellRing, module: 'attendance' },
+  { to: '/chat', label: 'Chat', icon: MessageCircle, module: 'chat' },
+  { to: '/tresorerie', label: 'Trésorerie', icon: Wallet, module: 'treasury' },
+  { to: '/patrimoine', label: 'Patrimoine', icon: Church, module: 'assets' },
+  { to: '/modules', label: 'Modules', icon: Settings2, adminOnly: true },
 ]
 
 export function AppLayout() {
   const { profile, signOut } = useAuth()
+  const { church, churches, loading, setChurchId, createChurch, isModuleEnabled, hasRole, membership } =
+    useChurch()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [form, setForm] = useState({ name: '', slug: '', city: '' })
 
   async function handleLogout() {
     await signOut()
     navigate('/login')
   }
+
+  async function onCreateChurch(e: FormEvent) {
+    e.preventDefault()
+    try {
+      await createChurch(form)
+      setCreateOpen(false)
+      setForm({ name: '', slug: '', city: '' })
+    } catch {
+      //
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="h-10 w-10 animate-spin rounded-full border-2 border-[var(--navy)] border-t-transparent" />
+      </div>
+    )
+  }
+
+  if (!church) {
+    return (
+      <div className="min-h-screen px-4">
+        <ChurchesSetupPage />
+      </div>
+    )
+  }
+
+  const links = navItems.filter((item) => {
+    if (item.adminOnly && !hasRole('ADMIN')) return false
+    if (item.module && !isModuleEnabled(item.module)) return false
+    return true
+  })
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
@@ -44,14 +98,34 @@ export function AppLayout() {
         style={{ borderColor: 'rgba(255,255,255,0.08)' }}
       >
         <div className="flex h-full flex-col">
-          <div className="border-b border-white/10 px-5 py-6">
-            <p className="font-display text-2xl font-semibold tracking-wide text-[var(--gold-soft)]">
-              Ministère Abigail
+          <div className="border-b border-white/10 px-4 py-5">
+            <p className="font-display text-xl font-semibold tracking-wide text-[var(--gold-soft)]">
+              {church.name}
             </p>
-            <p className="mt-1 text-xs text-white/55">Gestion d&apos;église</p>
+            <p className="mt-1 text-xs text-white/55">Multi-églises · modulable</p>
+            {churches.length > 0 && (
+              <select
+                className="mt-3 w-full rounded-lg border border-white/15 bg-white/5 px-2 py-2 text-xs text-white outline-none"
+                value={church.id}
+                onChange={(e) => setChurchId(e.target.value)}
+              >
+                {churches.map((c) => (
+                  <option key={c.id} value={c.id} className="text-black">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-white/15 px-2 py-1.5 text-xs text-white/80 hover:bg-white/5"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus size={12} /> Nouvelle église
+            </button>
           </div>
 
-          <nav className="flex-1 space-y-1 px-3 py-4">
+          <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
             {links.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
@@ -79,10 +153,13 @@ export function AppLayout() {
                 {fullName(profile?.first_name, profile?.last_name)}
               </p>
               <p className="text-xs text-white/50">
-                {profile ? ROLE_LABELS[profile.role] : '…'}
+                {membership ? ROLE_LABELS[membership.role] : '…'}
               </p>
             </div>
-            <button onClick={handleLogout} className="btn-secondary w-full border-white/15 bg-white/5 text-white hover:bg-white/10">
+            <button
+              onClick={handleLogout}
+              className="btn-secondary w-full border-white/15 bg-white/5 text-white hover:bg-white/10"
+            >
               <LogOut size={16} />
               Déconnexion
             </button>
@@ -108,9 +185,9 @@ export function AppLayout() {
             {open ? <X size={20} /> : <Menu size={20} />}
           </button>
           <p className="hidden text-sm text-[var(--sea)] lg:block">
-            Bienvenue — administration du ministère
+            {church.city ? `${church.name} · ${church.city}` : church.name}
           </p>
-          <p className="text-sm font-medium text-[var(--navy)] lg:hidden">Ministère Abigail</p>
+          <p className="text-sm font-medium text-[var(--navy)] lg:hidden">{church.name}</p>
           <div className="h-8 w-8 rounded-full bg-[var(--navy)] text-center text-xs leading-8 text-[var(--gold-soft)]">
             {(profile?.first_name?.[0] || 'A').toUpperCase()}
           </div>
@@ -120,6 +197,46 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+
+      <Modal open={createOpen} title="Ajouter une église" onClose={() => setCreateOpen(false)}>
+        <form onSubmit={onCreateChurch} className="space-y-3">
+          <div>
+            <label className="label">Nom</label>
+            <input
+              className="input"
+              required
+              value={form.name}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  name: e.target.value,
+                  slug: e.target.value.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
+                })
+              }
+            />
+          </div>
+          <div>
+            <label className="label">Slug</label>
+            <input
+              className="input"
+              required
+              value={form.slug}
+              onChange={(e) => setForm({ ...form, slug: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label">Ville</label>
+            <input
+              className="input"
+              value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+            />
+          </div>
+          <button type="submit" className="btn-primary w-full">
+            Créer
+          </button>
+        </form>
+      </Modal>
     </div>
   )
 }
