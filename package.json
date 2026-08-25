@@ -1,0 +1,12 @@
+{
+  "name": "ministere-abigail",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Gestion d'église — Ministère Abigail (Supabase + Netlify)",
+  "scripts": {
+    "dev": "cd frontend && npm run dev",
+    "build": "cd frontend && npm run build",
+    "install:frontend": "cd frontend && npm install"
+  },
+  "license": "MIT"
+}
