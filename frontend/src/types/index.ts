@@ -106,6 +106,26 @@ export interface Department {
   updated_at: string
 }
 
+export interface VisualTextLayer {
+  id: string
+  text: string
+  x: number
+  y: number
+  size: number
+  color: string
+  align?: 'left' | 'center'
+}
+
+export interface VisualImageLayer {
+  id: string
+  src: string
+  x: number
+  y: number
+  width: number
+  height: number
+  opacity?: number
+}
+
 export interface EventVisualData {
   theme: string
   headline: string
@@ -115,6 +135,12 @@ export interface EventVisualData {
   invitationText: string
   primary: string
   accent: string
+  backgroundImage?: string
+  overlayOpacity?: number
+  layout?: 'classic' | 'photo_banner' | 'centered'
+  extraTexts?: VisualTextLayer[]
+  extraImages?: VisualImageLayer[]
+  customBackground?: string | null
 }
 
 export interface ChurchEvent {

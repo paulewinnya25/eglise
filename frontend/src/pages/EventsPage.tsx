@@ -1,10 +1,9 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
+import { FormEvent, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Download, ImagePlus, Plus } from 'lucide-react'
+import { ImagePlus, Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatDateTime } from '@/lib/utils'
 import {
-  drawEventPoster,
   generateEventVisual,
   VISUAL_THEME_OPTIONS,
   type VisualTheme,
@@ -18,6 +17,7 @@ import {
   type EventType,
 } from '@/types'
 import { Modal } from '@/components/ui/Modal'
+import { VisualEditor } from '@/components/events/VisualEditor'
 import { useAuth } from '@/contexts/AuthContext'
 import { useChurch } from '@/contexts/ChurchContext'
 
@@ -54,7 +54,6 @@ export function EventsPage() {
   const [editing, setEditing] = useState<ChurchEvent | null>(null)
   const [previewEvent, setPreviewEvent] = useState<ChurchEvent | null>(null)
   const [form, setForm] = useState(emptyForm)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
 
   async function load() {
     if (!church) return
@@ -82,17 +81,6 @@ export function EventsPage() {
   useEffect(() => {
     load()
   }, [church?.id])
-
-  useEffect(() => {
-    if (!visualOpen || !previewEvent || !church || !canvasRef.current) return
-    const visual =
-      previewEvent.visual_data ||
-      generateEventVisual(previewEvent, church, (previewEvent.visual_theme as VisualTheme) || 'navy_gold')
-    const canvas = canvasRef.current
-    canvas.width = 1080
-    canvas.height = 1350
-    drawEventPoster(canvas, visual)
-  }, [visualOpen, previewEvent, church])
 
   if (!isModuleEnabled('events')) {
     return <div className="panel p-8 text-center text-sm">Module Événements désactivé.</div>
@@ -172,32 +160,6 @@ export function EventsPage() {
   function openVisual(event: ChurchEvent) {
     setPreviewEvent(event)
     setVisualOpen(true)
-  }
-
-  function downloadVisual() {
-    const canvas = canvasRef.current
-    if (!canvas || !previewEvent) return
-    const link = document.createElement('a')
-    link.download = `invitation-${previewEvent.title.replace(/\s+/g, '-').toLowerCase()}.png`
-    link.href = canvas.toDataURL('image/png')
-    link.click()
-  }
-
-  async function regenerateVisual(theme: VisualTheme) {
-    if (!previewEvent || !church) return
-    const visual = generateEventVisual(previewEvent, church, theme)
-    const { error } = await supabase
-      .from('events')
-      .update({ visual_data: visual, visual_theme: theme })
-      .eq('id', previewEvent.id)
-    if (error) {
-      toast.error(error.message)
-      return
-    }
-    const updated = { ...previewEvent, visual_data: visual, visual_theme: theme }
-    setPreviewEvent(updated)
-    setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
-    toast.success('Visuel régénéré')
   }
 
   return (
@@ -395,26 +357,21 @@ export function EventsPage() {
         </form>
       </Modal>
 
-      <Modal open={visualOpen} title="Visuel d'invitation" onClose={() => setVisualOpen(false)}>
-        <div className="space-y-3">
-          <canvas ref={canvasRef} className="w-full rounded-xl border border-[var(--line)]" />
-          <div className="flex flex-wrap gap-2">
-            {VISUAL_THEME_OPTIONS.map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                className="btn-secondary py-1.5 text-xs"
-                onClick={() => regenerateVisual(t.value)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <button type="button" className="btn-primary w-full" onClick={downloadVisual}>
-            <Download size={16} /> Télécharger le PNG
-          </button>
-        </div>
-      </Modal>
+      {visualOpen && previewEvent && church && (
+        <VisualEditor
+          event={previewEvent}
+          church={church}
+          canEdit={canEdit}
+          onClose={() => {
+            setVisualOpen(false)
+            setPreviewEvent(null)
+          }}
+          onSaved={(updated) => {
+            setPreviewEvent(updated)
+            setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
+          }}
+        />
+      )}
     </div>
   )
 }
