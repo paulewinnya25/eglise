@@ -150,12 +150,43 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
       async createChurch({ name, slug, city, description }) {
         if (!user) throw new Error('Non connecté')
 
-        // Insert sans .select() pour éviter l'échec RLS sur RETURNING
+        const baseSlug =
+          slug
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, '-')
+            .replace(/[^a-z0-9-]/g, '')
+            .replace(/-+/g, '-')
+            .replace(/^-|-$/g, '') || 'eglise'
+
+        async function slugAvailable(candidate: string) {
+          const { data } = await supabase
+            .from('churches')
+            .select('id')
+            .eq('slug', candidate)
+            .maybeSingle()
+          return !data
+        }
+
+        let uniqueSlug = baseSlug
+        if (!(await slugAvailable(uniqueSlug))) {
+          for (let i = 2; i <= 50; i++) {
+            const candidate = `${baseSlug}-${i}`
+            if (await slugAvailable(candidate)) {
+              uniqueSlug = candidate
+              break
+            }
+          }
+          if (uniqueSlug === baseSlug) {
+            uniqueSlug = `${baseSlug}-${Date.now().toString(36)}`
+          }
+        }
+
         const { data: inserted, error } = await supabase
           .from('churches')
           .insert({
             name: name.trim(),
-            slug: slug.trim().toLowerCase().replace(/\s+/g, '-'),
+            slug: uniqueSlug,
             city: city?.trim() || null,
             description: description?.trim() || null,
             created_by: user.id,
@@ -169,19 +200,20 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
               ? 'Tables manquantes. Exécutez supabase/steps/FIX_churches_403.sql dans Supabase.'
               : error.message.includes('row-level security')
                 ? 'RLS bloque la création. Exécutez supabase/steps/FIX_churches_403.sql puis réessayez.'
-                : error.message
+                : error.code === '23505' || error.message.includes('duplicate key')
+                  ? 'Cet identifiant (slug) existe déjà. Modifiez le slug ou réessayez.'
+                  : error.message
           toast.error(msg)
           throw error
         }
 
         let churchId = inserted?.id as string | undefined
 
-        // Si RETURNING bloqué, récupérer par slug
         if (!churchId) {
           const { data: found } = await supabase
             .from('churches')
             .select('*')
-            .eq('slug', slug.trim().toLowerCase().replace(/\s+/g, '-'))
+            .eq('slug', uniqueSlug)
             .eq('created_by', user.id)
             .order('created_at', { ascending: false })
             .limit(1)
@@ -194,7 +226,6 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
           throw new Error('Church created but not readable')
         }
 
-        // Garantir le membership admin même sans trigger
         await supabase.from('church_members').upsert(
           {
             church_id: churchId,
@@ -211,7 +242,11 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
           await supabase.from('profiles').update({ role: 'ADMIN' }).eq('id', user.id)
         }
 
-        toast.success('Église créée')
+        toast.success(
+          uniqueSlug !== baseSlug
+            ? `Église créée (identifiant : ${uniqueSlug})`
+            : 'Église créée'
+        )
         await refresh()
         setChurchIdState(churchId)
         localStorage.setItem(STORAGE_KEY, churchId)
