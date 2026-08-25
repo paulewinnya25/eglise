@@ -269,7 +269,7 @@ create policy "churches_select" on public.churches
 drop policy if exists "churches_insert" on public.churches;
 create policy "churches_insert" on public.churches
   for insert to authenticated
-  with check (auth.uid() = created_by);
+  with check (auth.uid() is not null);
 
 drop policy if exists "churches_update" on public.churches;
 create policy "churches_update" on public.churches

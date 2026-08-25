@@ -155,7 +155,11 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
           .single()
 
         if (error) {
-          toast.error(error.message)
+          const msg =
+            error.message.includes('schema cache') || error.message.includes('Could not find the table')
+              ? 'Tables manquantes dans Supabase. Exécutez supabase/steps/01 puis 02, 03, 04 (SQL Editor).'
+              : error.message
+          toast.error(msg)
           throw error
         }
 
