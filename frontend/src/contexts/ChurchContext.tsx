@@ -142,7 +142,9 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
       refresh,
       async createChurch({ name, slug, city, description }) {
         if (!user) throw new Error('Non connecté')
-        const { data, error } = await supabase
+
+        // Insert sans .select() pour éviter l'échec RLS sur RETURNING
+        const { data: inserted, error } = await supabase
           .from('churches')
           .insert({
             name: name.trim(),
@@ -151,28 +153,62 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
             description: description?.trim() || null,
             created_by: user.id,
           })
-          .select('*')
-          .single()
+          .select('id')
+          .maybeSingle()
 
         if (error) {
           const msg =
             error.message.includes('schema cache') || error.message.includes('Could not find the table')
-              ? 'Tables manquantes dans Supabase. Exécutez supabase/steps/01 puis 02, 03, 04 (SQL Editor).'
-              : error.message
+              ? 'Tables manquantes. Exécutez supabase/steps/FIX_churches_403.sql dans Supabase.'
+              : error.message.includes('row-level security')
+                ? 'RLS bloque la création. Exécutez supabase/steps/FIX_churches_403.sql puis réessayez.'
+                : error.message
           toast.error(msg)
           throw error
         }
 
-        // Sync profile role to ADMIN if first church
+        let churchId = inserted?.id as string | undefined
+
+        // Si RETURNING bloqué, récupérer par slug
+        if (!churchId) {
+          const { data: found } = await supabase
+            .from('churches')
+            .select('*')
+            .eq('slug', slug.trim().toLowerCase().replace(/\s+/g, '-'))
+            .eq('created_by', user.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          churchId = found?.id
+        }
+
+        if (!churchId) {
+          toast.error('Église créée mais illisible (RLS). Lancez FIX_churches_403.sql')
+          throw new Error('Church created but not readable')
+        }
+
+        // Garantir le membership admin même sans trigger
+        await supabase.from('church_members').upsert(
+          {
+            church_id: churchId,
+            user_id: user.id,
+            role: 'ADMIN',
+            is_active: true,
+          },
+          { onConflict: 'church_id,user_id' }
+        )
+
+        const { data } = await supabase.from('churches').select('*').eq('id', churchId).single()
+
         if (profile && profile.role === 'MEMBER') {
           await supabase.from('profiles').update({ role: 'ADMIN' }).eq('id', user.id)
         }
 
         toast.success('Église créée')
         await refresh()
-        setChurchIdState(data.id)
-        localStorage.setItem(STORAGE_KEY, data.id)
-        return data as Church
+        setChurchIdState(churchId)
+        localStorage.setItem(STORAGE_KEY, churchId)
+        return (data ?? { id: churchId }) as Church
       },
       hasRole(...roles) {
         if (!membership) return false
