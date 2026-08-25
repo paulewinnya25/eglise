@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Download, ImagePlus, Plus, Save, Trash2, Type } from 'lucide-react'
+import { Download, ImagePlus, Plus, Save, Search, Trash2, Type } from 'lucide-react'
 import {
   drawEventPoster,
   fileToCompressedDataUrl,
@@ -9,6 +9,13 @@ import {
   VISUAL_THEME_OPTIONS,
   type VisualTheme,
 } from '@/lib/eventVisual'
+import {
+  corsSafeImageUrl,
+  IMAGE_CATEGORIES,
+  localFallbackSearch,
+  searchImageBank,
+  type BankImage,
+} from '@/lib/imageBank'
 import type { Church, ChurchEvent, EventVisualData, VisualImageLayer, VisualTextLayer } from '@/types'
 import { supabase } from '@/lib/supabase'
 
@@ -34,6 +41,10 @@ export function VisualEditor({
   const [rendering, setRendering] = useState(false)
   const [saving, setSaving] = useState(false)
   const [newText, setNewText] = useState('')
+  const [bankQuery, setBankQuery] = useState('')
+  const [bankResults, setBankResults] = useState<BankImage[]>([])
+  const [bankLoading, setBankLoading] = useState(false)
+  const [bankMode, setBankMode] = useState<'background' | 'overlay'>('background')
 
   useEffect(() => {
     let cancelled = false
@@ -51,6 +62,43 @@ export function VisualEditor({
       cancelled = true
     }
   }, [visual])
+
+  async function runBankSearch(query: string) {
+    const q = query.trim()
+    if (!q) return
+    setBankQuery(q)
+    setBankLoading(true)
+    try {
+      const results = await searchImageBank(q)
+      setBankResults(results.length ? results : localFallbackSearch(q))
+      if (!results.length) toast('Peu de résultats — suggestions locales affichées')
+    } catch {
+      setBankResults(localFallbackSearch(q))
+      toast.error('Recherche en ligne indisponible — suggestions locales')
+    } finally {
+      setBankLoading(false)
+    }
+  }
+
+  function applyBankImage(img: BankImage) {
+    const src = corsSafeImageUrl(img.full || img.thumb)
+    if (bankMode === 'background') {
+      setVisual((v) => ({ ...v, customBackground: src, backgroundImage: src }))
+      toast.success('Fond mis à jour depuis la banque')
+    } else {
+      const layer: VisualImageLayer = {
+        id: crypto.randomUUID(),
+        src,
+        x: 80,
+        y: 200,
+        width: 400,
+        height: 400,
+        opacity: 1,
+      }
+      setVisual((v) => ({ ...v, extraImages: [...(v.extraImages || []), layer] }))
+      toast.success('Image ajoutée sur le visuel')
+    }
+  }
 
   function applyTheme(theme: VisualTheme) {
     const next = generateEventVisual(event, church, theme, {
@@ -248,7 +296,94 @@ export function VisualEditor({
             {canEdit && (
               <>
                 <section className="space-y-2">
-                  <p className="label">Images</p>
+                  <p className="label">Banque d&apos;images</p>
+                  <p className="text-[11px] text-[var(--sea)]">
+                    Cherchez « croix », « église », « bible »… puis appliquez au fond ou en calque.
+                  </p>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Search
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sea)]"
+                      />
+                      <input
+                        className="input pl-9"
+                        placeholder="Rechercher une image…"
+                        value={bankQuery}
+                        onChange={(e) => setBankQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            runBankSearch(bankQuery)
+                          }
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary shrink-0"
+                      onClick={() => runBankSearch(bankQuery)}
+                      disabled={bankLoading}
+                    >
+                      {bankLoading ? '…' : 'OK'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {IMAGE_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11px] hover:bg-[var(--sand)]"
+                        onClick={() => runBankSearch(cat.query)}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      type="button"
+                      className={`rounded-lg px-2 py-1 ${
+                        bankMode === 'background' ? 'bg-[var(--navy)] text-white' : 'bg-[var(--sand)]'
+                      }`}
+                      onClick={() => setBankMode('background')}
+                    >
+                      Comme fond
+                    </button>
+                    <button
+                      type="button"
+                      className={`rounded-lg px-2 py-1 ${
+                        bankMode === 'overlay' ? 'bg-[var(--navy)] text-white' : 'bg-[var(--sand)]'
+                      }`}
+                      onClick={() => setBankMode('overlay')}
+                    >
+                      Comme image
+                    </button>
+                  </div>
+                  {bankResults.length > 0 && (
+                    <div className="grid max-h-48 grid-cols-3 gap-1.5 overflow-y-auto">
+                      {bankResults.map((img) => (
+                        <button
+                          key={img.id}
+                          type="button"
+                          title={img.title}
+                          className="overflow-hidden rounded-lg border border-[var(--line)] hover:ring-2 hover:ring-[var(--navy)]/40"
+                          onClick={() => applyBankImage(img)}
+                        >
+                          <img
+                            src={img.thumb}
+                            alt={img.title}
+                            className="h-16 w-full object-cover"
+                            loading="lazy"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="space-y-2">
+                  <p className="label">Images (fichier)</p>
                   <label className="btn-secondary w-full cursor-pointer">
                     <ImagePlus size={16} /> Remplacer le fond
                     <input
