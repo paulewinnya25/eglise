@@ -43,7 +43,7 @@ export function RegisterPage() {
       <form onSubmit={onSubmit} className="animate-rise relative panel w-full max-w-md p-6 md:p-8">
         <p className="font-display text-xl text-[var(--gold)]">Ministère Abigail</p>
         <h1 className="mt-1 font-display text-3xl font-semibold">Créer un compte</h1>
-        <p className="mt-1 text-sm text-[var(--sea)]/80">Inscription membre</p>
+        <p className="mt-1 text-sm text-[var(--sea)] opacity-80">Inscription membre</p>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
           <div>

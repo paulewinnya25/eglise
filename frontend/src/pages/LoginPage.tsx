@@ -54,7 +54,7 @@ export function LoginPage() {
           className="animate-rise-delay panel mx-auto w-full max-w-md p-6 md:p-8"
         >
           <h1 className="font-display text-3xl font-semibold text-[var(--ink)]">Connexion</h1>
-          <p className="mt-1 text-sm text-[var(--sea)]/80">Accédez à votre espace sécurisé</p>
+          <p className="mt-1 text-sm text-[var(--sea)] opacity-80">Accédez à votre espace sécurisé</p>
 
           <div className="mt-6 space-y-4">
             <div>

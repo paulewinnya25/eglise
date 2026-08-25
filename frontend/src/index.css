@@ -97,7 +97,8 @@ h3,
   }
 
   .page-subtitle {
-    @apply mt-1 text-sm text-[var(--sea)]/80;
+    @apply mt-1 text-sm;
+    color: color-mix(in srgb, var(--sea) 80%, transparent);
   }
 }
 
