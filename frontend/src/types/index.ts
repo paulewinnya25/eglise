@@ -85,6 +85,7 @@ export interface ChurchMember {
   is_active: boolean
   joined_at: string
   profiles?: Profile
+  churches?: Church
 }
 
 export interface ChurchModule {

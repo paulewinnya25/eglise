@@ -14,6 +14,7 @@ import toast from 'react-hot-toast'
 
 interface ChurchContextValue {
   churches: Church[]
+  myMemberships: ChurchMember[]
   church: Church | null
   membership: ChurchMember | null
   modules: ChurchModule[]
@@ -37,6 +38,7 @@ const STORAGE_KEY = 'active_church_id'
 export function ChurchProvider({ children }: { children: ReactNode }) {
   const { user, profile } = useAuth()
   const [churches, setChurches] = useState<Church[]>([])
+  const [myMemberships, setMyMemberships] = useState<ChurchMember[]>([])
   const [churchId, setChurchIdState] = useState<string | null>(
     () => localStorage.getItem(STORAGE_KEY)
   )
@@ -52,6 +54,7 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
   async function refresh() {
     if (!user) {
       setChurches([])
+      setMyMemberships([])
       setMembership(null)
       setModules([])
       setLoading(false)
@@ -71,7 +74,10 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    const list = (memberships ?? [])
+    const rows = (memberships as ChurchMember[]) ?? []
+    setMyMemberships(rows)
+
+    const list = rows
       .map((m) => m.churches as unknown as Church)
       .filter(Boolean)
 
@@ -131,6 +137,7 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ChurchContextValue>(
     () => ({
       churches,
+      myMemberships,
       church,
       membership,
       modules,
@@ -246,7 +253,7 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
         })
       },
     }),
-    [churches, church, membership, modules, loading, user, profile]
+    [churches, myMemberships, church, membership, modules, loading, user, profile]
   )
 
   return createElement(ChurchContext.Provider, { value }, children)

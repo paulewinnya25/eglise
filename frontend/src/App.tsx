@@ -11,6 +11,7 @@ import { TreasuryPage } from '@/pages/TreasuryPage'
 import { AssetsPage } from '@/pages/AssetsPage'
 import { AttendancePage } from '@/pages/AttendancePage'
 import { ChatPage } from '@/pages/ChatPage'
+import { MyChurchesPage } from '@/pages/MyChurchesPage'
 import { ModulesPage } from '@/pages/ModulesPage'
 import type { ReactNode } from 'react'
 
@@ -64,6 +65,7 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="eglises" element={<MyChurchesPage />} />
         <Route path="membres" element={<MembersPage />} />
         <Route path="departements" element={<DepartmentsPage />} />
         <Route path="evenements" element={<EventsPage />} />

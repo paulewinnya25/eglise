@@ -23,6 +23,7 @@ interface AuthContextValue {
     password: string
     firstName: string
     lastName: string
+    role: UserRole
   }) => Promise<void>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
@@ -96,21 +97,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         toast.success('Connexion réussie')
       },
-      async signUp({ email, password, firstName, lastName }) {
-        const { error } = await supabase.auth.signUp({
+      async signUp({ email, password, firstName, lastName, role }) {
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
             data: {
               first_name: firstName,
               last_name: lastName,
-              role: 'MEMBER',
+              role,
             },
           },
         })
         if (error) {
           toast.error(error.message)
           throw error
+        }
+        // S'assurer que le rôle est bien enregistré sur le profil
+        if (data.user?.id) {
+          await supabase
+            .from('profiles')
+            .update({
+              role,
+              first_name: firstName,
+              last_name: lastName,
+            })
+            .eq('id', data.user.id)
         }
         toast.success('Compte créé. Vous pouvez vous connecter.')
       },

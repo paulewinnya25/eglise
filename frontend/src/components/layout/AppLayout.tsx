@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BellRing,
   Building2,
@@ -20,7 +20,6 @@ import { useChurch } from '@/contexts/ChurchContext'
 import { cn, fullName } from '@/lib/utils'
 import { ROLE_LABELS, type ModuleKey } from '@/types'
 import { Modal } from '@/components/ui/Modal'
-import { ChurchesSetupPage } from '@/pages/ChurchesSetupPage'
 
 const navItems: {
   to: string
@@ -29,8 +28,10 @@ const navItems: {
   end?: boolean
   module?: ModuleKey
   adminOnly?: boolean
+  always?: boolean
 }[] = [
   { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
+  { to: '/eglises', label: 'Mes églises', icon: Building2, always: true },
   { to: '/membres', label: 'Membres', icon: Users, module: 'members' },
   { to: '/departements', label: 'Départements', icon: Building2, module: 'departments' },
   { to: '/evenements', label: 'Événements', icon: CalendarDays, module: 'events' },
@@ -46,6 +47,7 @@ export function AppLayout() {
   const { church, churches, loading, setChurchId, createChurch, isModuleEnabled, hasRole, membership } =
     useChurch()
   const navigate = useNavigate()
+  const location = useLocation()
   const [open, setOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [form, setForm] = useState({ name: '', slug: '', city: '' })
@@ -61,6 +63,7 @@ export function AppLayout() {
       await createChurch(form)
       setCreateOpen(false)
       setForm({ name: '', slug: '', city: '' })
+      navigate('/eglises')
     } catch {
       //
     }
@@ -74,15 +77,13 @@ export function AppLayout() {
     )
   }
 
-  if (!church) {
-    return (
-      <div className="min-h-screen px-4">
-        <ChurchesSetupPage />
-      </div>
-    )
+  if (!church && location.pathname !== '/eglises') {
+    return <Navigate to="/eglises" replace />
   }
 
   const links = navItems.filter((item) => {
+    if (item.always) return true
+    if (!church) return false
     if (item.adminOnly && !hasRole('ADMIN')) return false
     if (item.module && !isModuleEnabled(item.module)) return false
     return true
@@ -100,13 +101,13 @@ export function AppLayout() {
         <div className="flex h-full flex-col">
           <div className="border-b border-white/10 px-4 py-5">
             <p className="font-display text-xl font-semibold tracking-wide text-[var(--gold-soft)]">
-              {church.name}
+              {church?.name || 'Mes églises'}
             </p>
             <p className="mt-1 text-xs text-white/55">Multi-églises · modulable</p>
             {churches.length > 0 && (
               <select
                 className="mt-3 w-full rounded-lg border border-white/15 bg-white/5 px-2 py-2 text-xs text-white outline-none"
-                value={church.id}
+                value={church?.id || ''}
                 onChange={(e) => setChurchId(e.target.value)}
               >
                 {churches.map((c) => (
@@ -185,9 +186,11 @@ export function AppLayout() {
             {open ? <X size={20} /> : <Menu size={20} />}
           </button>
           <p className="hidden text-sm text-[var(--sea)] lg:block">
-            {church.city ? `${church.name} · ${church.city}` : church.name}
+            {church?.city ? `${church.name} · ${church.city}` : church?.name || 'Sélectionnez une église'}
           </p>
-          <p className="text-sm font-medium text-[var(--navy)] lg:hidden">{church.name}</p>
+          <p className="text-sm font-medium text-[var(--navy)] lg:hidden">
+            {church?.name || 'Mes églises'}
+          </p>
           <div className="h-8 w-8 rounded-full bg-[var(--navy)] text-center text-xs leading-8 text-[var(--gold-soft)]">
             {(profile?.first_name?.[0] || 'A').toUpperCase()}
           </div>
